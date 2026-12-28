@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>논문 전처리·분석기</title>
+<meta name="claude:search" content="KCI 등 논문 목록 엑셀을 올리면 한국어 형태소 분석으로 명사를 뽑고 키워드 빈도, 워드클라우드, n-gram, TF-IDF, LDA 토픽모델링을 계산하는 텍스트마이닝 웹앱입니다. 흰 바탕에 초록 띠로 핵심 수치와 상위 키워드 막대를 보여 주고, 탭마다 표와 그래프가 있습니다. 결과는 엑셀로 내려받을 수 있습니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--sub:light-dark(#4b5563,#a7c4b4);--line:light-dark(#e3e7e5,#1d3a2a);--mist:light-dark(#eafaf2,#0e2619);--green:#00a862;--greenInk:light-dark(#007a47,#38d68f);--card:light-dark(#ffffff,#0b1d13);--warn:light-dark(#b54708,#f5a25d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,.num{font-family:"Space Grotesk","Noto Sans KR",sans-serif;font-weight:500;letter-spacing:-.01em}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--greenInk);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:8px 10px}
+pre,.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--sub);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.muted{color:var(--sub);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.scroll .name{position:sticky;inset-inline-start:0;width:36vw;background:var(--bg)}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:28px 0 18px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0}
+.top p{margin:8px 0 0;color:var(--sub);max-width:62ch}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.file{position:relative;overflow:hidden;display:inline-flex}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div>
+      <h1>논문 전처리·분석기</h1>
+      <p>KCI 논문검색에서 내려받은 엑셀(또는 제목·초록 열이 있는 아무 엑셀·CSV)을 올리면 명사를 뽑아 키워드 빈도, 워드클라우드, n-gram, TF-IDF, 토픽모델링까지 계산합니다. 모든 처리는 이 브라우저 안에서 이루어지고 파일은 어디에도 전송되지 않습니다.</p>
+    </div>
+    <div class="acts">
+      <label class="file"><button class="pri" type="button" tabindex="-1">엑셀 파일 올리기</button><input id="file" type="file" accept=".xls,.xlsx,.csv" aria-label="엑셀 파일 올리기"></label>
+      <button id="sampleBtn" type="button">예시 데이터(고교학점제)</button>
+      <button id="xlsxBtn" type="button" disabled>결과 엑셀 내려받기</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.band{background:var(--green);color:#fff;padding:26px 0 30px}
+.band h2{font-size:clamp(22px,3.2vw,34px);line-height:1.2;margin:0 0 18px;max-width:30ch}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid rgba(255,255,255,.45);border-bottom:1px solid rgba(255,255,255,.45)}
+.figs div{padding:14px 12px 12px 0}
+.figs div+div{padding-left:14px;border-left:1px solid rgba(255,255,255,.45)}
+.figs b{display:block;font:700 clamp(26px,4vw,40px)/1.05 "Space Grotesk",sans-serif}
+.figs span{font-size:14px;opacity:.92}
+.topbars{margin-top:20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 32px}
+.tb{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;gap:8px;align-items:center;font-size:14px}
+.tb i{display:block;height:12px;background:#fff;border-radius:2px}
+.tb em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.tb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{margin-top:14px;font-size:14px;opacity:.95;min-height:1.5em}
+@media(max-width:720px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.figs div:nth-child(3){padding-left:0;border-left:0}.topbars{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" aria-live="polite">
+  <div class="wrap">
+    <h2 id="headline">데이터를 불러오는 중입니다…</h2>
+    <div class="figs">
+      <div><b class="num" id="fDocs">–</b><span>분석한 논문</span></div>
+      <div><b class="num" id="fTok">–</b><span>추출한 명사(토큰)</span></div>
+      <div><b class="num" id="fVoc">–</b><span>서로 다른 명사</span></div>
+      <div><b class="num" id="fNew">–</b><span>말뭉치에서 새로 인정한 단어</span></div>
+    </div>
+    <div class="topbars" id="topbars"></div>
+    <div class="status" id="status"></div>
+  </div>
+</section>
+
+<style>
+.setup{padding:28px 0 8px}
+.setup .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:28px}
+.setup h3{font-size:20px;margin:0 0 4px}
+.box{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--card)}
+.map{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px 10px;align-items:center;margin-top:12px}
+.map label{font-size:14px;color:var(--sub)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-top:12px}
+.opts label{display:block;font-size:14px;color:var(--sub);margin-bottom:4px}
+.opts textarea{width:100%;min-height:96px;font-size:14px;line-height:1.5}
+.opts .full{grid-column:1/-1}
+.chk{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:15px}
+.chk label{color:var(--ink);display:flex;gap:6px;align-items:center;margin:0}
+.chk input{width:18px;height:18px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.small{width:6em}
+@media(max-width:880px){.setup .wrap{grid-template-columns:minmax(0,1fr)}.opts{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="setup">
+  <div class="wrap">
+    <div class="box">
+      <h3>1. 데이터와 열 지정</h3>
+      <div class="muted" id="fileInfo">불러온 파일이 없습니다.</div>
+      <div class="map">
+        <label for="mTitle">제목 열</label><select id="mTitle"></select>
+        <label for="mKw">키워드 열</label><select id="mKw"></select>
+        <label for="mAbs">초록·본문 열</label><select id="mAbs"></select>
+        <label for="mYear">연도 열</label><select id="mYear"></select>
+        <label for="mJour">학술지 열</label><select id="mJour"></select>
+      </div>
+      <p class="muted">KCI 반출 파일은 열을 자동으로 찾습니다. 다른 형식의 파일이면 직접 고르세요. 연도·학술지는 없어도 됩니다.</p>
+    </div>
+    <div class="box">
+      <h3>2. 전처리 설정</h3>
+      <div class="opts">
+        <div class="full">
+          <label>분석할 텍스트</label>
+          <div class="chk">
+            <label><input type="checkbox" id="useTitle" checked> 제목</label>
+            <label><input type="checkbox" id="useKw" checked> 키워드</label>
+            <label><input type="checkbox" id="useAbs" checked> 초록·본문</label>
+            <label><input type="checkbox" id="useLatin"> 영문 약어(AI, STEAM 등) 포함</label>
+          </div>
+        </div>
+        <div><label for="userDict">사용자 사전 (한 줄에 한 단어, 쪼개지 않고 한 명사로 처리)</label><textarea id="userDict"></textarea></div>
+        <div><label for="stopwords">불용어 (한 줄에 한 단어, 결과에서 제외)</label><textarea id="stopwords"></textarea></div>
+        <div><label for="normRules">띄어쓰기 통일 규칙 (정규식 => 바꿀 말)</label><textarea id="normRules"></textarea></div>
+        <div>
+          <label for="keepOne">남길 1음절 명사 (쉼표로 구분)</label><input id="keepOne" style="width:100%">
+          <label for="minEv" style="margin-top:10px">미등록어 인정 최소 근거(조사 결합 횟수)</label><input id="minEv" type="number" min="1" max="20" class="small">
+          <label for="coh" style="margin-top:10px">복합명사 인정 응집확률 기준(0~1)</label><input id="coh" type="number" min="0" max="1" step="0.05" class="small">
+        </div>
+      </div>
+      <div class="row"><button class="pri" id="runBtn" type="button" disabled>이 설정으로 다시 분석</button><button id="resetBtn" type="button">기본값으로</button><span class="muted" id="runInfo"></span></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-top:20px}
+.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;white-space:nowrap;color:var(--sub);flex:none}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--green);font-weight:600}
+.panel{padding:24px 0 40px}
+.panel[hidden]{display:none}
+.panel h3{font-size:24px;margin:0 0 6px}
+.lead{color:var(--sub);margin:0 0 16px;max-width:75ch}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.bars{display:grid;gap:5px}
+.bar{display:grid;grid-template-columns:minmax(6em,11em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:14px;background:var(--green);border-radius:2px}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--sub)}
+.bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
+.tools label{font-size:14px;color:var(--sub)}
+.tablebox{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.tablebox thead th{position:sticky;top:0;background:var(--card)}
+.tok{font-size:13px;color:var(--sub);line-height:1.5}
+.cloud{width:100%;aspect-ratio:16/10;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.topic{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card)}
+.topic h4{margin:0 0 2px;font:600 18px "Space Grotesk","Noto Sans KR",sans-serif}
+.topic .bar{grid-template-columns:6.5em minmax(0,1fr) 3.4em}
+.topic ol{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--sub)}
+.note{background:var(--mist);border-radius:10px;padding:12px 14px;font-size:14px;margin:0 0 16px}
+.kchart{display:flex;gap:8px;align-items:flex-end;height:160px;border-bottom:1px solid var(--line);padding-top:8px}
+.kchart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:12px;color:var(--sub);height:100%}
+.kchart i{display:block;width:100%;background:var(--line);border-radius:3px 3px 0 0}
+.kchart .best i{background:var(--green)}
+@media(max-width:880px){.grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<nav class="tabs" aria-label="결과">
+  <div class="wrap" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="pre">전처리 결과</button>
+    <button role="tab" aria-selected="false" data-tab="freq">키워드 빈도</button>
+    <button role="tab" aria-selected="false" data-tab="cloud">워드클라우드</button>
+    <button role="tab" aria-selected="false" data-tab="ngram">n-gram</button>
+    <button role="tab" aria-selected="false" data-tab="tfidf">TF-IDF</button>
+    <button role="tab" aria-selected="false" data-tab="topic">토픽모델링</button>
+    <button role="tab" aria-selected="false" data-tab="method">분석 방법</button>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section class="panel" id="p-pre">
+    <h3>논문별 추출 명사</h3>
+    <p class="lead">제목·키워드·초록에서 뽑은 명사입니다. 불용어와 1음절 명사는 이미 뺐습니다. 이 명사 목록이 다른 모든 분석의 입력입니다.</p>
+    <div class="tools"><input id="preSearch" placeholder="논문명이나 명사로 찾기" aria-label="논문 찾기" style="flex:1;max-width:360px"><button type="button" data-copy="pre">표 복사</button><span class="muted" id="preCount"></span></div>
+    <div class="tablebox"><table><thead><tr><th class="n">번호</th><th class="n">연도</th><th>논문명</th><th>추출 명사</th><th class="n">개수</th></tr></thead><tbody id="preBody"></tbody></table></div>
+    <h3 style="margin-top:32px">말뭉치에서 새로 인정한 단어</h3>
+    <p class="lead">명사 사전에 없지만 이 데이터 안에서 조사가 붙어 쓰인 근거가 있어 명사로 인정한 말입니다. 사전 명사 둘이 붙은 복합명사는 응집확률이 기준 이상일 때만 한 단어로 묶었습니다.</p>
+    <div class="tools"><button type="button" data-copy="disc">표 복사</button></div>
+    <div class="tablebox" style="max-height:420px"><table><thead><tr><th>단어</th><th>인정 근거</th><th class="n">출현</th><th class="n">조사·하다 결합</th><th class="n">어미 결합</th><th class="n">응집확률</th></tr></thead><tbody id="discBody"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="p-freq" hidden>
+    <h3>키워드 빈도</h3>
+    <p class="lead">빈도는 전체 출현 횟수, 문서빈도는 그 단어가 한 번이라도 나온 논문 수입니다.</p>
+    <div class="tools"><label for="freqN">상위</label><select id="freqN"><option>20</option><option selected>30</option><option>50</option></select><button type="button" data-copy="freq">표 복사</button></div>
+    <div class="grid2">
+      <div class="bars" id="freqBars"></div>
+      <div class="tablebox"><table><thead><tr><th class="n">순위</th><th>단어</th><th class="n">빈도</th><th class="n">문서빈도</th><th class="n">비율</th></tr></thead><tbody id="freqBody"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-cloud" hidden>
+    <h3>워드클라우드</h3>
+    <p class="lead">글자 크기는 빈도에 비례합니다. 거의 모든 논문에 나오는 검색어는 다른 단어를 가리므로 기본으로 뺐습니다.</p>
+    <div class="tools">
+      <label for="cloudN">단어 수</label><select id="cloudN"><option>50</option><option selected>100</option><option>150</option></select>
+      <label for="cloudEx">뺄 단어(쉼표)</label><input id="cloudEx" style="width:14em">
+      <button type="button" id="cloudBtn">다시 그리기</button>
+      <button type="button" id="cloudSave" hidden>PNG 내려받기</button>
+    </div>
+    <canvas class="cloud" id="cloud" width="1280" height="800" aria-label="워드클라우드"></canvas>
+    <p class="muted" id="cloudNote"></p>
+  </section>
+
+  <section class="panel" id="p-ngram" hidden>
+    <h3>n-gram</h3>
+    <p class="lead">한 문장 안에서 이어 나온 명사 묶음입니다. 문장(키워드는 키워드 하나)을 넘어서 묶지 않고, 같은 단어끼리의 반복은 뺐습니다.</p>
+    <div class="tools"><label for="ngN">n</label><select id="ngN"><option value="2" selected>2-gram</option><option value="3">3-gram</option></select><button type="button" data-copy="ngram">표 복사</button></div>
+    <div class="grid2">
+      <div class="bars" id="ngBars"></div>
+      <div class="tablebox"><table><thead><tr><th class="n">순위</th><th>n-gram</th><th class="n">빈도</th><th class="n">문서빈도</th></tr></thead><tbody id="ngBody"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-tfidf" hidden>
+    <h3>TF-IDF</h3>
+    <p class="lead">TF-IDF는 한 논문에 자주 나오면서 다른 논문에는 드문 단어에 높은 점수를 줍니다. 계산식은 scikit-learn TfidfVectorizer 기본값과 같습니다: 빈도 × (ln((1+N)/(1+문서빈도)) + 1), 논문별로 L2 정규화.</p>
+    <div class="tools"><button type="button" data-copy="tfidf">단어 표 복사</button><button type="button" data-copy="tfdoc">논문별 표 복사</button></div>
+    <div class="grid2">
+      <div><h4>단어별 TF-IDF 합계 상위</h4><div class="tablebox"><table><thead><tr><th class="n">순위</th><th>단어</th><th class="n">TF</th><th class="n">DF</th><th class="n">IDF</th><th class="n">TF-IDF 합</th></tr></thead><tbody id="tfBody"></tbody></table></div></div>
+      <div><h4>논문별 특징어(TF-IDF 상위 5개)</h4><div class="tablebox"><table><thead><tr><th class="n">번호</th><th>논문명</th><th>특징어</th></tr></thead><tbody id="tdBody"></tbody></table></div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-topic" hidden>
+    <h3>토픽모델링 (LDA)</h3>
+    <p class="lead">잠재 디리클레 할당(LDA)을 깁스 샘플링으로 추정합니다. 논문 하나를 여러 토픽의 섞임으로 보고, 토픽마다 자주 함께 나오는 단어를 찾습니다. 토픽 이름은 상위 단어를 보고 사람이 붙입니다.</p>
+    <div class="tools">
+      <label for="tK">토픽 수</label><input id="tK" type="number" min="2" max="15" value="5" class="small">
+      <label for="tIt">반복</label><input id="tIt" type="number" min="100" max="3000" step="100" value="1000" class="small">
+      <label for="tMin">최소 문서빈도</label><input id="tMin" type="number" min="1" max="50" value="3" class="small">
+      <label for="tMax">최대 문서비율(%)</label><input id="tMax" type="number" min="10" max="100" value="50" class="small">
+      <button class="pri" type="button" id="topicBtn">토픽 추정</button>
+      <button type="button" id="kBtn">토픽 수 2~10 비교</button>
+      <button type="button" data-copy="topic">표 복사</button>
+    </div>
+    <div class="note" id="topicNote"></div>
+    <div id="kBox" hidden><h4>토픽 수별 UMass 일관성 (0에 가까울수록 단어 묶음이 잘 어울림)</h4><div class="kchart" id="kChart"></div><p class="muted" id="kNote"></p></div>
+    <div class="topics" id="topics"></div>
+  </section>
+
+  <section class="panel" id="p-method" hidden>
+    <h3>분석 방법과 기준</h3>
+    <div id="methodBox"></div>
+  </section>
+</main>
+
+<footer class="wrap muted" style="padding:24px 20px 40px;border-top:1px solid var(--line)">
+  형태소 사전: open-korean-text 2.1.0(Okt, Apache-2.0)의 명사·조사·어미·용언 사전. 엑셀 읽기 SheetJS, 엑셀 쓰기 ExcelJS, 워드클라우드 wordcloud2.js.
+  예시 데이터: KCI 논문검색 반출 파일(검색어 '고교학점제', 학술지 논문 256편, 2026-10-13 반출).
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/wordcloud@1.2.2/src/wordcloud2.js"></script>
+<script src="nlp.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
